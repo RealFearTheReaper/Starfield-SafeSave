@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "dependencies": [
+    "commonlibsf",
+    "simpleini"
+  ],
+  "builtin-baseline": "fc480a994707ac103861b3628c9fcd26b1cf8c81",
+  "vcpkg-configuration": {
+    "registries": [
+      {
+        "kind": "git",
+        "baseline": "b197bbbf677435aae6fd9faac4f836f4250f750e",
+        "repository": "https://github.com/Starfield-Reverse-Engineering/CommonLibSF-vcpkg",
+        "packages": [
+          "commonlibsf"
+        ]
+      }
+    ]
+  }
+}

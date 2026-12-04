@@ -1,0 +1,14 @@
+build/
+dist/
+out/
+*ReSharper*
+.vs/
+.vscode/
+.idea/
+contrib/Plugin*
+*.pdb
+*.bak*
+*.tmp
+Thumbs.db
+desktop.ini
+.DS_Store
