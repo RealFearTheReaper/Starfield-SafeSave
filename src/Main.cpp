@@ -1,4 +1,4 @@
-// SafeSave v1.0.0 — Papyrus-Safe Save Deferral Gate, INI & Native HUD Toast
+// SafeSave v1.1.0 — Papyrus-Safe Save Deferral Gate, Drain Extension & Native HUD Toasts
 // Target: Starfield 1.16.244.0+ (SFSE 0.2.21+, Address Library Format 5)
 //
 // End-user runtime dependencies ONLY:
@@ -122,12 +122,14 @@ namespace SafeSave
 		inline constexpr std::ptrdiff_t kMapEntryValueOff   = 0x08;
 		inline constexpr std::ptrdiff_t kMapEntryNextIdxOff = 0x10;
 
-		// BSScript::Stack & StackFrame layout (verified in ADDRLIB_138030 / 138486 / 138032)
+		// BSScript::Stack & StackFrame layout (verified in ADDRLIB_138030 / 138486 / 138032 + CommonLibSF)
 		inline constexpr std::ptrdiff_t kStackTopFrameOff        = 0x68;
 		inline constexpr std::ptrdiff_t kStackFramesOff          = 0xB0;
 		inline constexpr std::ptrdiff_t kStackIDOff              = 0xB4;
 		inline constexpr std::ptrdiff_t kStackStateOff           = 0xB8;
 		inline constexpr std::ptrdiff_t kStackFreezeOff          = 0xBC;
+		inline constexpr std::ptrdiff_t kFrameParentOff          = 0x00;
+		inline constexpr std::ptrdiff_t kFramePrevFrameOff       = 0x08;
 		inline constexpr std::ptrdiff_t kFrameOwningObjTypeOff   = 0x18;
 		inline constexpr std::ptrdiff_t kObjTypeNameEntryOff     = 0x10;
 		inline constexpr std::ptrdiff_t kStrEntryNextOff         = 0x08;
@@ -161,63 +163,118 @@ namespace SafeSave
 		bool bBypassExitSave = true;
 
 		// [Thresholds]
-		std::uint32_t uMaxActiveStacks = 12;
-		std::uint32_t uMaxQueuedCalls  = 2;
-		std::uint32_t uSettleWindowMs  = 350;
-		std::uint32_t uMaxWaitMs       = 15000;
-		std::uint32_t uPollIntervalMs  = 100;
+		std::uint32_t uMaxActiveStacks      = 12;
+		std::uint32_t uMaxQueuedCalls       = 2;
+		std::uint32_t uSettleWindowMs       = 350;
+		std::uint32_t uMaxWaitMs            = 30000;
+		std::uint32_t uPollIntervalMs       = 100;
+		bool          bEnableDrainExtension = true;
+		std::uint32_t uMaxDrainWaitMs       = 60000;
+		std::uint32_t uDrainCheckIntervalMs = 2000;
+		std::uint32_t uMinDrainDrop         = 10;
 
 		// [UI]
-		bool bShowHudNotifications = true;
+		bool          bShowHudNotifications  = true;
+		std::uint32_t uHudProgressIntervalMs = 5000;
 
 		// [Logging]
 		bool bVerboseLogging = false;
 	};
 
 	inline constexpr const char* kDefaultIniTemplate =
-		"; SafeSave v1.0.0 -- Papyrus-Safe Save Deferral Gate for Starfield 1.16.244.0+\n"
+		"; SafeSave v1.1.0 -- Papyrus-Safe Save Deferral Gate for Starfield 1.16.244.0+\n"
 		"; Auto-generated default configuration. Edit and restart Starfield to apply changes.\n"
+		"; Out-of-range numeric values are clamped safely at startup (logged as [warning]).\n"
 		"\n"
 		"[General]\n"
+		"; Master enable switch (default: true). Set false to pass all saves straight through.\n"
 		"bEnabled = true\n"
+		"; Gate QuickSaves, AutoSaves, and Pause Menu / console Manual Saves (default: true).\n"
 		"bGateQuickSave = true\n"
 		"bGateAutoSave = true\n"
 		"bGateManualSave = true\n"
+		"; Always allow Quit-to-Menu / Quit-to-Desktop ExitSaves through with zero delay (default: true).\n"
 		"bBypassExitSave = true\n"
 		"\n"
 		"[Thresholds]\n"
-		"; Max active non-latent Papyrus stacks (Running + WaitingOnOtherStack + WaitingOnGuard)\n"
+		"; Max active non-latent Papyrus stacks allowed without deferring (default: 12, range: 0-10000).\n"
 		"; Sleeping/latent timers (Utility.Wait, etc.) are excluded automatically.\n"
 		"uMaxActiveStacks = 12\n"
 		"\n"
-		"; Max queued zero-frame script calls allowed without deferring (avoids 1-call background chatter)\n"
+		"; Max queued zero-frame script calls allowed without deferring (default: 2, range: 0-10000).\n"
 		"uMaxQueuedCalls = 2\n"
 		"\n"
-		"; Continuous calm window required before committing a deferred save (ms)\n"
+		"; Continuous calm window required before committing a deferred save (unit: ms, default: 350, range: 100-5000).\n"
 		"uSettleWindowMs = 350\n"
 		"\n"
-		"; Hard timeout cap so saving is never blocked indefinitely (ms) - 15s covers heavy cell transitions\n"
-		"uMaxWaitMs = 15000\n"
+		"; Base timeout before checking drain extension or committing (unit: ms, default: 30000, range: 1000-120000).\n"
+		"uMaxWaitMs = 30000\n"
 		"\n"
-		"; Main-thread poll cadence while waiting for scripts to settle (ms)\n"
+		"; Main-thread poll cadence while waiting for scripts to settle (unit: ms, default: 100, range: 25-1000).\n"
 		"uPollIntervalMs = 100\n"
 		"\n"
+		"; Extend wait past uMaxWaitMs while active+queued0 load is actively draining (default: true).\n"
+		"bEnableDrainExtension = true\n"
+		"\n"
+		"; Absolute hard ceiling when drain extension is active (unit: ms, default: 60000, range: uMaxWaitMs-180000).\n"
+		"uMaxDrainWaitMs = 60000\n"
+		"\n"
+		"; Rolling sample window for measuring drain progress (unit: ms, default: 2000, range: 500-10000).\n"
+		"uDrainCheckIntervalMs = 2000\n"
+		"\n"
+		"; Min net drop in (active + queued0) per window (or >= 5%) to count as draining (default: 10, range: 1-10000).\n"
+		"uMinDrainDrop = 10\n"
+		"\n"
 		"[UI]\n"
+		"; Show native Starfield HUD toasts on deferral, long drains, completion, and timeout (default: true).\n"
+		"; Calm pass-through saves and ExitSaves never show HUD toasts.\n"
 		"bShowHudNotifications = true\n"
 		"\n"
+		"; Periodic HUD progress toast interval during long drains (unit: ms, default: 5000, 0 = disabled, range: 2000-30000).\n"
+		"uHudProgressIntervalMs = 5000\n"
+		"\n"
 		"[Logging]\n"
-		"; Logs startup, deferrals, settlements, timeouts (with top active scripts), and ExitSave bypasses.\n"
-		"; Set true to also log individual per-poll settle resets and pass-through saves.\n"
+		"; Logs startup, deferrals, drain extensions, settlements, timeouts (with caller->target scripts), and ExitSave bypasses.\n"
+		"; Set true to also log per-poll settle resets, pass-through saves, and Save_Impl telemetry (default: false).\n"
 		"bVerboseLogging = false\n";
 
-	inline std::uint32_t ReadIniUInt(const CSimpleIniA& a_ini, const char* a_sec, const char* a_key, const std::uint32_t a_default, const std::uint32_t a_min, const std::uint32_t a_max) noexcept
+	inline std::uint32_t ReadIniUIntClamped(
+		const CSimpleIniA&  a_ini,
+		const char*         a_sec,
+		const char*         a_key,
+		const std::uint32_t a_default,
+		const std::uint32_t a_min,
+		const std::uint32_t a_max)
 	{
 		const long raw = a_ini.GetLongValue(a_sec, a_key, static_cast<long>(a_default));
 		if (raw < 0) {
+			spdlog::warn("Config: [{}] {}={} out of range [{}, {}]; clamped to {}", a_sec, a_key, raw, a_min, a_max, a_min);
 			return a_min;
 		}
-		const auto val = static_cast<std::uint32_t>(raw);
-		return std::clamp(val, a_min, a_max);
+		const auto val     = static_cast<std::uint32_t>(raw);
+		const auto clamped = std::clamp(val, a_min, a_max);
+		if (clamped != val) {
+			spdlog::warn("Config: [{}] {}={} out of range [{}, {}]; clamped to {}", a_sec, a_key, val, a_min, a_max, clamped);
+		}
+		return clamped;
+	}
+
+	inline std::uint32_t ReadIniHudProgressInterval(const CSimpleIniA& a_ini, const std::uint32_t a_default)
+	{
+		const long raw = a_ini.GetLongValue("UI", "uHudProgressIntervalMs", static_cast<long>(a_default));
+		if (raw < 0) {
+			spdlog::warn("Config: [UI] uHudProgressIntervalMs={} out of range (0 or [2000, 30000]); clamped to 0 (disabled)", raw);
+			return 0u;
+		}
+		if (raw == 0) {
+			return 0u;
+		}
+		const auto val     = static_cast<std::uint32_t>(raw);
+		const auto clamped = std::clamp(val, 2000u, 30000u);
+		if (clamped != val) {
+			spdlog::warn("Config: [UI] uHudProgressIntervalMs={} out of range (0 or [2000, 30000]); clamped to {}", val, clamped);
+		}
+		return clamped;
 	}
 
 	inline Config LoadConfig()
@@ -258,18 +315,29 @@ namespace SafeSave
 			cfg.bGateManualSave = ini.GetBoolValue("General", "bGateManualSave", cfg.bGateManualSave);
 			cfg.bBypassExitSave = ini.GetBoolValue("General", "bBypassExitSave", cfg.bBypassExitSave);
 
-			cfg.uMaxActiveStacks = ReadIniUInt(ini, "Thresholds", "uMaxActiveStacks", cfg.uMaxActiveStacks, 0u, 10000u);
-			cfg.uMaxQueuedCalls  = ReadIniUInt(ini, "Thresholds", "uMaxQueuedCalls", cfg.uMaxQueuedCalls, 0u, 10000u);
-			cfg.uSettleWindowMs  = ReadIniUInt(ini, "Thresholds", "uSettleWindowMs", cfg.uSettleWindowMs, 0u, 30000u);
-			cfg.uMaxWaitMs       = ReadIniUInt(ini, "Thresholds", "uMaxWaitMs", cfg.uMaxWaitMs, 500u, 60000u);
-			cfg.uPollIntervalMs  = ReadIniUInt(ini, "Thresholds", "uPollIntervalMs", cfg.uPollIntervalMs, 10u, 2000u);
+			cfg.uMaxActiveStacks      = ReadIniUIntClamped(ini, "Thresholds", "uMaxActiveStacks", cfg.uMaxActiveStacks, 0u, 10000u);
+			cfg.uMaxQueuedCalls       = ReadIniUIntClamped(ini, "Thresholds", "uMaxQueuedCalls", cfg.uMaxQueuedCalls, 0u, 10000u);
+			cfg.uSettleWindowMs       = ReadIniUIntClamped(ini, "Thresholds", "uSettleWindowMs", cfg.uSettleWindowMs, 100u, 5000u);
+			cfg.uMaxWaitMs            = ReadIniUIntClamped(ini, "Thresholds", "uMaxWaitMs", cfg.uMaxWaitMs, 1000u, 120000u);
+			cfg.uPollIntervalMs       = ReadIniUIntClamped(ini, "Thresholds", "uPollIntervalMs", cfg.uPollIntervalMs, 25u, 1000u);
+			cfg.bEnableDrainExtension = ini.GetBoolValue("Thresholds", "bEnableDrainExtension", cfg.bEnableDrainExtension);
+			cfg.uDrainCheckIntervalMs = ReadIniUIntClamped(ini, "Thresholds", "uDrainCheckIntervalMs", cfg.uDrainCheckIntervalMs, 500u, 10000u);
+			cfg.uMinDrainDrop         = ReadIniUIntClamped(ini, "Thresholds", "uMinDrainDrop", cfg.uMinDrainDrop, 1u, 10000u);
 
 			if (cfg.uMaxWaitMs < cfg.uSettleWindowMs) {
+				spdlog::warn(
+					"Config: [Thresholds] uMaxWaitMs={} < uSettleWindowMs={}; raised to {}",
+					cfg.uMaxWaitMs,
+					cfg.uSettleWindowMs,
+					cfg.uSettleWindowMs);
 				cfg.uMaxWaitMs = cfg.uSettleWindowMs;
 			}
 
-			cfg.bShowHudNotifications = ini.GetBoolValue("UI", "bShowHudNotifications", cfg.bShowHudNotifications);
-			cfg.bVerboseLogging       = ini.GetBoolValue("Logging", "bVerboseLogging", cfg.bVerboseLogging);
+			cfg.uMaxDrainWaitMs = ReadIniUIntClamped(ini, "Thresholds", "uMaxDrainWaitMs", cfg.uMaxDrainWaitMs, cfg.uMaxWaitMs, 180000u);
+
+			cfg.bShowHudNotifications  = ini.GetBoolValue("UI", "bShowHudNotifications", cfg.bShowHudNotifications);
+			cfg.uHudProgressIntervalMs = ReadIniHudProgressInterval(ini, cfg.uHudProgressIntervalMs);
+			cfg.bVerboseLogging        = ini.GetBoolValue("Logging", "bVerboseLogging", cfg.bVerboseLogging);
 			spdlog::info("Config: loaded '{}'", iniPath.string());
 		}
 
@@ -288,8 +356,15 @@ namespace SafeSave
 			cfg.uMaxWaitMs,
 			cfg.uPollIntervalMs);
 		spdlog::info(
-			"Config [UI/Logging] bShowHudNotifications={} bVerboseLogging={}",
+			"Config [DrainExt]   bEnableDrainExtension={} uMaxDrainWaitMs={} uDrainCheckIntervalMs={} uMinDrainDrop={}",
+			cfg.bEnableDrainExtension,
+			cfg.uMaxDrainWaitMs,
+			cfg.uDrainCheckIntervalMs,
+			cfg.uMinDrainDrop);
+		spdlog::info(
+			"Config [UI/Logging] bShowHudNotifications={} uHudProgressIntervalMs={} bVerboseLogging={}",
 			cfg.bShowHudNotifications,
+			cfg.uHudProgressIntervalMs,
 			cfg.bVerboseLogging);
 
 		return cfg;
@@ -459,14 +534,38 @@ namespace SafeSave
 		{
 			return running + waitingOnStack + waitingOnGuard;
 		}
+
+		[[nodiscard]] constexpr std::uint32_t TotalLoad() const noexcept
+		{
+			return ActiveCount() + queuedZeroFrame;
+		}
 	};
+
+	inline constexpr bool HasMeaningfulDrain(
+		const std::uint32_t a_baselineLoad,
+		const std::uint32_t a_currentLoad,
+		const std::uint32_t a_minDrop) noexcept
+	{
+		if (a_currentLoad >= a_baselineLoad) {
+			return false;
+		}
+		const std::uint32_t drop = a_baselineLoad - a_currentLoad;
+		if (drop >= a_minDrop) {
+			return true;
+		}
+		// >= 5% net drop relative to rolling baseline (drop / baseline >= 1/20)
+		return (static_cast<std::uint64_t>(drop) * 20u) >= static_cast<std::uint64_t>(a_baselineLoad);
+	}
 
 	struct ActiveScriptSampleBuf
 	{
-		static constexpr std::size_t kMaxSamples = 64;
-		static constexpr std::size_t kMaxNameLen = 64;
+		static constexpr std::size_t kMaxSamples    = 128;
+		static constexpr std::size_t kMaxSingleLen  = 64;
+		static constexpr std::size_t kMaxNameLen    = 160;
+		static constexpr std::uint32_t kMaxWalkHops = 8;
 
 		std::uint32_t count{ 0 };
+		std::uint32_t queuedZeroCount{ 0 };
 		bool          sehFault{ false };
 		char          names[kMaxSamples][kMaxNameLen]{};
 	};
@@ -559,6 +658,54 @@ namespace SafeSave
 		}
 	}
 
+	// Must only be called inside an active __try block (no C++ unwinding).
+	inline std::size_t ReadFrameScriptNameUnsafe(
+		const std::uintptr_t a_frameAddr,
+		char*                a_out,
+		const std::size_t    a_outCap) noexcept
+	{
+		if (a_frameAddr < 0x10000u || !a_out || a_outCap < 2u) {
+			return 0;
+		}
+
+		const std::uintptr_t objType = *reinterpret_cast<const std::uintptr_t*>(a_frameAddr + Offsets::kFrameOwningObjTypeOff);
+		if (objType < 0x10000u) {
+			return 0;
+		}
+
+		std::uintptr_t strEntry = *reinterpret_cast<const std::uintptr_t*>(objType + Offsets::kObjTypeNameEntryOff);
+		for (int hop = 0; hop < 2 && strEntry >= 0x10000u; ++hop) {
+			const std::uint32_t flags = *reinterpret_cast<const std::uint32_t*>(strEntry + Offsets::kStrEntryFlagsOff);
+			if ((flags & 2u) == 0) {
+				break;
+			}
+			strEntry = *reinterpret_cast<const std::uintptr_t*>(strEntry + Offsets::kStrEntryNextOff);
+		}
+		if (strEntry < 0x10000u) {
+			return 0;
+		}
+
+		const std::uint32_t leafFlags = *reinterpret_cast<const std::uint32_t*>(strEntry + Offsets::kStrEntryFlagsOff);
+		if ((leafFlags & 2u) != 0) {
+			return 0;
+		}
+
+		const auto* src = reinterpret_cast<const char*>(strEntry + Offsets::kStrEntryInlineOff);
+		std::size_t len = 0;
+		for (; len + 1 < a_outCap; ++len) {
+			const unsigned char ch = static_cast<unsigned char>(src[len]);
+			if (ch == '\0') {
+				break;
+			}
+			if (ch < 0x20u || ch > 0x7Eu) {
+				return 0;
+			}
+			a_out[len] = static_cast<char>(ch);
+		}
+		a_out[len] = '\0';
+		return len;
+	}
+
 	inline void SampleActiveScriptNamesSEH(const std::uintptr_t a_vmAddr, ActiveScriptSampleBuf* a_buf) noexcept
 	{
 		__try {
@@ -577,7 +724,7 @@ namespace SafeSave
 				}
 
 				const std::uintptr_t stackAddr = *reinterpret_cast<const std::uintptr_t*>(entryAddr + Offsets::kMapEntryValueOff);
-				if (stackAddr == 0) {
+				if (stackAddr < 0x10000u) {
 					continue;
 				}
 
@@ -593,51 +740,73 @@ namespace SafeSave
 					continue;
 				}
 
+				const std::uint32_t frames = *reinterpret_cast<const std::uint32_t*>(stackAddr + Offsets::kStackFramesOff);
+				if (frames == 0) {
+					++a_buf->queuedZeroCount;
+					continue;
+				}
+
 				const std::uintptr_t topFrame = *reinterpret_cast<const std::uintptr_t*>(stackAddr + Offsets::kStackTopFrameOff);
-				if (topFrame == 0) {
+				if (topFrame < 0x10000u) {
 					continue;
 				}
 
-				const std::uintptr_t objType = *reinterpret_cast<const std::uintptr_t*>(topFrame + Offsets::kFrameOwningObjTypeOff);
-				if (objType == 0) {
-					continue;
-				}
+				char        targetName[ActiveScriptSampleBuf::kMaxSingleLen]{};
+				std::size_t targetLen = ReadFrameScriptNameUnsafe(topFrame, targetName, sizeof(targetName));
 
-				std::uintptr_t strEntry = *reinterpret_cast<const std::uintptr_t*>(objType + Offsets::kObjTypeNameEntryOff);
-				for (int hop = 0; hop < 2 && strEntry != 0; ++hop) {
-					const std::uint32_t flags = *reinterpret_cast<const std::uint32_t*>(strEntry + Offsets::kStrEntryFlagsOff);
-					if ((flags & 2u) == 0) {
-						break;
+				char        callerName[ActiveScriptSampleBuf::kMaxSingleLen]{};
+				std::size_t callerLen = 0;
+
+				if (frames >= 2u) {
+					const std::uint32_t maxHops  = (frames - 1u < ActiveScriptSampleBuf::kMaxWalkHops) ? (frames - 1u) : ActiveScriptSampleBuf::kMaxWalkHops;
+					std::uintptr_t      curFrame = topFrame;
+					for (std::uint32_t hop = 0; hop < maxHops; ++hop) {
+						const std::uintptr_t prevFrame = *reinterpret_cast<const std::uintptr_t*>(curFrame + Offsets::kFramePrevFrameOff);
+						if (prevFrame < 0x10000u || (prevFrame & 0x7u) != 0 || prevFrame == curFrame || prevFrame == topFrame) {
+							break;
+						}
+						// Verify parent stack pointer matches to avoid walking stale/unrelated memory
+						const std::uintptr_t parentStack = *reinterpret_cast<const std::uintptr_t*>(prevFrame + Offsets::kFrameParentOff);
+						if (parentStack != stackAddr) {
+							break;
+						}
+
+						char              candName[ActiveScriptSampleBuf::kMaxSingleLen]{};
+						const std::size_t candLen = ReadFrameScriptNameUnsafe(prevFrame, candName, sizeof(candName));
+						if (candLen > 0) {
+							if (targetLen == 0) {
+								std::memcpy(targetName, candName, candLen + 1u);
+								targetLen = candLen;
+							} else if (std::strcmp(candName, targetName) != 0) {
+								std::memcpy(callerName, candName, candLen + 1u);
+								callerLen = candLen;
+								break;
+							}
+						}
+						curFrame = prevFrame;
 					}
-					strEntry = *reinterpret_cast<const std::uintptr_t*>(strEntry + Offsets::kStrEntryNextOff);
 				}
-				if (strEntry == 0) {
+
+				if (targetLen == 0) {
 					continue;
 				}
 
-				const std::uint32_t leafFlags = *reinterpret_cast<const std::uint32_t*>(strEntry + Offsets::kStrEntryFlagsOff);
-				if ((leafFlags & 2u) != 0) {
-					continue;
-				}
-
-				const auto* src = reinterpret_cast<const char*>(strEntry + Offsets::kStrEntryInlineOff);
 				char*       dst = a_buf->names[a_buf->count];
-				std::size_t len = 0;
-				for (; len + 1 < ActiveScriptSampleBuf::kMaxNameLen; ++len) {
-					const unsigned char ch = static_cast<unsigned char>(src[len]);
-					if (ch == '\0') {
-						break;
-					}
-					if (ch < 0x20u || ch > 0x7Eu) {
-						len = 0;
-						break;
-					}
-					dst[len] = static_cast<char>(ch);
+				std::size_t pos = 0;
+				if (callerLen > 0 && (callerLen + 4u + targetLen + 1u <= ActiveScriptSampleBuf::kMaxNameLen)) {
+					std::memcpy(dst + pos, callerName, callerLen);
+					pos += callerLen;
+					std::memcpy(dst + pos, " -> ", 4u);
+					pos += 4u;
+					std::memcpy(dst + pos, targetName, targetLen);
+					pos += targetLen;
+					dst[pos] = '\0';
+				} else {
+					const std::size_t copyLen = (targetLen + 1u <= ActiveScriptSampleBuf::kMaxNameLen) ? targetLen : (ActiveScriptSampleBuf::kMaxNameLen - 1u);
+					std::memcpy(dst, targetName, copyLen);
+					dst[copyLen] = '\0';
 				}
-				if (len > 0) {
-					dst[len] = '\0';
-					++a_buf->count;
-				}
+				++a_buf->count;
 			}
 		} __except (1) {
 			a_buf->sehFault = true;
@@ -679,29 +848,36 @@ namespace SafeSave
 		return snap;
 	}
 
-	inline std::string FormatTopActiveScripts()
+	inline std::string FormatTopActiveScripts(const std::uint32_t a_fallbackQueued0 = 0)
 	{
 		const std::uintptr_t vmAddr = ResolveVirtualMachineSEH(g_state.gameVmSlotAddr);
 		if (vmAddr == 0) {
 			return "<vm unavailable>";
 		}
 
-		ActiveScriptSampleBuf buf{};
+		auto buf = std::make_unique<ActiveScriptSampleBuf>();
 		{
 			ScopedTryReadLock guard(vmAddr + Offsets::kVmStackLockOff);
 			if (!guard.owns_lock()) {
 				return "<lock busy>";
 			}
-			SampleActiveScriptNamesSEH(vmAddr, &buf);
+			SampleActiveScriptNamesSEH(vmAddr, buf.get());
 		}
 
-		if (buf.count == 0) {
-			return buf.sehFault ? "<seh fault>" : "<no named frames>";
+		if (buf->count == 0) {
+			if (buf->sehFault) {
+				return "<seh fault>";
+			}
+			const std::uint32_t queued0 = (buf->queuedZeroCount > 0) ? buf->queuedZeroCount : a_fallbackQueued0;
+			if (queued0 > 0) {
+				return std::format("queued0={} (pending event calls)", queued0);
+			}
+			return "<no named frames>";
 		}
 
 		std::unordered_map<std::string, std::uint32_t> counts;
-		for (std::uint32_t i = 0; i < buf.count; ++i) {
-			++counts[buf.names[i]];
+		for (std::uint32_t i = 0; i < buf->count; ++i) {
+			++counts[buf->names[i]];
 		}
 
 		std::vector<std::pair<std::string, std::uint32_t>> sorted(counts.begin(), counts.end());
@@ -712,7 +888,7 @@ namespace SafeSave
 			return a.first < b.first;
 		});
 
-		std::string result;
+		std::string       result;
 		const std::size_t limit = std::min<std::size_t>(sorted.size(), 5);
 		for (std::size_t i = 0; i < limit; ++i) {
 			if (i > 0) {
@@ -950,18 +1126,28 @@ namespace SafeSave
 			DirectOverwriteGen
 		};
 
-		Kind         kind{ Kind::QueuedTask };
-		SaveCategory category{ SaveCategory::ManualSave };
+		Kind          kind{ Kind::QueuedTask };
+		SaveCategory  category{ SaveCategory::ManualSave };
 		std::uint32_t queuedBit{ 0 };
-		bool         hasSaveName{ false };
-		std::string  saveName;
-		std::int32_t deviceID{ -1 };
+		bool          hasSaveName{ false };
+		std::string   saveName;
+		std::int32_t  deviceID{ -1 };
 		std::uint32_t unk4{ 0 };
 
 		std::chrono::steady_clock::time_point                deferStart{};
 		std::chrono::steady_clock::time_point                lastPoll{};
+		std::chrono::steady_clock::time_point                lastHudToast{};
+		std::chrono::steady_clock::time_point                lastSampleTime{};
+		std::chrono::steady_clock::time_point                lastLockAcquiredTime{};
 		std::optional<std::chrono::steady_clock::time_point> calmSince;
 		std::uint32_t                                        pollCount{ 0 };
+		std::uint32_t                                        peakActive{ 0 };
+		std::uint32_t                                        lastKnownActive{ 0 };
+		std::uint32_t                                        lastSampleLoad{ 0 };
+		bool                                                 hasBaselineLoad{ false };
+		bool                                                 hasCompletedDrainWindow{ false };
+		bool                                                 lastWindowDrained{ false };
+		bool                                                 drainExtensionActive{ false };
 		StackAuditSnapshot                                   initialSnap{};
 	};
 
@@ -983,16 +1169,38 @@ namespace SafeSave
 			}
 
 			{
-				std::scoped_lock lk(_mutex);
-				if (_state == GateState::Committing) {
-					return false;
+				const auto    now          = std::chrono::steady_clock::now();
+				bool          wasWaiting   = false;
+				bool          emitDupToast = false;
+				std::uint32_t dupActive    = 0;
+				SaveCategory  pendingCat   = SaveCategory::ManualSave;
+				{
+					std::scoped_lock lk(_mutex);
+					if (_state == GateState::Committing) {
+						return false;
+					}
+					if (_state == GateState::WaitingForSettle) {
+						wasWaiting = true;
+						pendingCat = _pending.category;
+						const auto sinceToast =
+							std::chrono::duration_cast<std::chrono::milliseconds>(now - _pending.lastHudToast).count();
+						if (sinceToast >= 2000) {
+							_pending.lastHudToast = now;
+							emitDupToast          = true;
+							dupActive             = _pending.lastKnownActive;
+						}
+					}
 				}
-				if (_state == GateState::WaitingForSettle) {
+				if (wasWaiting) {
 					spdlog::info(
 						"Duplicate {} ({}) ignored while WaitingForSettle for {}",
 						CategoryToString(a_category),
 						a_sourceTag,
-						CategoryToString(_pending.category));
+						CategoryToString(pendingCat));
+					if (emitDupToast) {
+						const auto msg = std::format("SafeSave: Save already queued ({} active)...", dupActive);
+						EmitHudNotificationSEH(msg.c_str(), false);
+					}
 					return true;
 				}
 			}
@@ -1023,7 +1231,7 @@ namespace SafeSave
 				return false;
 			}
 
-			char nameBuf[264]{};
+			char       nameBuf[264]{};
 			const bool hasName = (a_saveName != nullptr);
 			if (hasName) {
 				CopySaveNameSEH(a_saveName, nameBuf, sizeof(nameBuf));
@@ -1035,36 +1243,65 @@ namespace SafeSave
 				if (_state != GateState::Idle) {
 					return _state == GateState::WaitingForSettle;
 				}
-				_pending             = PendingSave{};
-				_pending.kind        = a_kind;
-				_pending.category    = a_category;
-				_pending.hasSaveName = hasName;
-				_pending.saveName    = hasName ? std::string(nameBuf) : std::string{};
-				_pending.deviceID    = a_deviceID;
-				_pending.unk4        = a_unk4;
-				_pending.deferStart  = now;
-				_pending.lastPoll    = now;
-				_pending.initialSnap = snap;
-				_state               = GateState::WaitingForSettle;
+				_pending                      = PendingSave{};
+				_pending.kind                 = a_kind;
+				_pending.category             = a_category;
+				_pending.hasSaveName          = hasName;
+				_pending.saveName             = hasName ? std::string(nameBuf) : std::string{};
+				_pending.deviceID             = a_deviceID;
+				_pending.unk4                 = a_unk4;
+				_pending.deferStart           = now;
+				_pending.lastPoll             = now;
+				_pending.lastHudToast         = now;
+				_pending.lastSampleTime       = now;
+				_pending.lastLockAcquiredTime = now;
+				_pending.peakActive           = snap.lockAcquired ? snap.ActiveCount() : 0u;
+				_pending.lastKnownActive      = snap.lockAcquired ? snap.ActiveCount() : 0u;
+				_pending.lastSampleLoad       = snap.lockAcquired ? snap.TotalLoad() : 0u;
+				_pending.hasBaselineLoad      = snap.lockAcquired;
+				_pending.initialSnap          = snap;
+				_state                        = GateState::WaitingForSettle;
 			}
 
-			spdlog::info(
-				"Deferred {} ({}) name='{}' | active={} (run={} wait={} guard={}) latent={} queued0={} lock={} ({} us) | settle={}ms maxWait={}ms",
-				CategoryToString(a_category),
-				a_sourceTag,
-				hasName ? nameBuf : "<auto>",
-				snap.ActiveCount(),
-				snap.running,
-				snap.waitingOnStack,
-				snap.waitingOnGuard,
-				snap.waitingOnLatent,
-				snap.queuedZeroFrame,
-				snap.lockAcquired,
-				snap.elapsedMicros,
-				g_state.config.uSettleWindowMs,
-				g_state.config.uMaxWaitMs);
+			if (g_state.config.bVerboseLogging) {
+				const auto topScripts = FormatTopActiveScripts(snap.queuedZeroFrame);
+				spdlog::info(
+					"Deferred {} ({}) name='{}' | active={} (run={} wait={} guard={}) latent={} queued0={} lock={} ({} us) | settle={}ms maxWait={}ms maxDrainWait={}ms | top scripts: {}",
+					CategoryToString(a_category),
+					a_sourceTag,
+					hasName ? nameBuf : "<auto>",
+					snap.ActiveCount(),
+					snap.running,
+					snap.waitingOnStack,
+					snap.waitingOnGuard,
+					snap.waitingOnLatent,
+					snap.queuedZeroFrame,
+					snap.lockAcquired,
+					snap.elapsedMicros,
+					g_state.config.uSettleWindowMs,
+					g_state.config.uMaxWaitMs,
+					g_state.config.uMaxDrainWaitMs,
+					topScripts);
+			} else {
+				spdlog::info(
+					"Deferred {} ({}) name='{}' | active={} (run={} wait={} guard={}) latent={} queued0={} lock={} ({} us) | settle={}ms maxWait={}ms maxDrainWait={}ms",
+					CategoryToString(a_category),
+					a_sourceTag,
+					hasName ? nameBuf : "<auto>",
+					snap.ActiveCount(),
+					snap.running,
+					snap.waitingOnStack,
+					snap.waitingOnGuard,
+					snap.waitingOnLatent,
+					snap.queuedZeroFrame,
+					snap.lockAcquired,
+					snap.elapsedMicros,
+					g_state.config.uSettleWindowMs,
+					g_state.config.uMaxWaitMs,
+					g_state.config.uMaxDrainWaitMs);
+			}
 
-			EmitHudNotificationSEH("Waiting for scripts to settle before saving...", false);
+			EmitHudNotificationSEH("SafeSave: Waiting for scripts to settle...", false);
 			return true;
 		}
 
@@ -1084,8 +1321,8 @@ namespace SafeSave
 				return;
 			}
 
-			std::uint32_t    queuedTasks = ReadQueuedTasksSEH(mgr);
-			const std::int32_t countdown = ReadCountdownSEH(mgr);
+			std::uint32_t      queuedTasks = ReadQueuedTasksSEH(mgr);
+			const std::int32_t countdown   = ReadCountdownSEH(mgr);
 
 			// 2. Clean load-game / revert cancellation
 			if ((queuedTasks & Offsets::kTaskLoadMask) != 0) {
@@ -1117,16 +1354,36 @@ namespace SafeSave
 
 			// 5. Active WaitingForSettle polling & commit
 			if (curState == GateState::WaitingForSettle) {
+				const auto now = std::chrono::steady_clock::now();
+
 				// Coalesce any duplicate queued save bits that arrive while waiting
 				const std::uint32_t dupBits = queuedTasks & Offsets::kTaskDeferrableSaveMask;
 				if (dupBits != 0 && countdown == 0) {
 					WriteQueuedTasksSEH(mgr, queuedTasks & ~dupBits);
 					queuedTasks &= ~dupBits;
 					spdlog::info("Coalesced duplicate queued save (bits=0x{:X}) while WaitingForSettle", dupBits);
+
+					bool          emitDupToast = false;
+					std::uint32_t dupActive    = 0;
+					{
+						std::scoped_lock lk(_mutex);
+						if (_state == GateState::WaitingForSettle) {
+							const auto sinceToast =
+								std::chrono::duration_cast<std::chrono::milliseconds>(now - _pending.lastHudToast).count();
+							if (sinceToast >= 2000) {
+								_pending.lastHudToast = now;
+								emitDupToast          = true;
+								dupActive             = _pending.lastKnownActive;
+							}
+						}
+					}
+					if (emitDupToast) {
+						const auto msg = std::format("SafeSave: Save already queued ({} active)...", dupActive);
+						EmitHudNotificationSEH(msg.c_str(), false);
+					}
 				}
 
-				const auto now = std::chrono::steady_clock::now();
-				bool       shouldPoll = false;
+				bool shouldPoll = false;
 				{
 					std::scoped_lock lk(_mutex);
 					if (_state == GateState::WaitingForSettle) {
@@ -1143,19 +1400,69 @@ namespace SafeSave
 					const auto snap = AuditPapyrusVM();
 					const bool busy = IsVmBusy(snap);
 
-					bool        commitNow  = false;
-					bool        timedOut   = false;
-					PendingSave toCommit{};
-					std::int64_t totalWaitMs = 0;
+					bool          commitNow           = false;
+					bool          timedOut            = false;
+					bool          logDrainExtension   = false;
+					bool          emitProgressToast   = false;
+					bool          progressInExtension = false;
+					std::uint32_t progressActiveCount = 0;
+					std::uint32_t extInitialLoad      = 0;
+					std::uint32_t extCurrentLoad      = 0;
+					const char*   timeoutReason       = "";
+					PendingSave   toCommit{};
+					std::int64_t  totalWaitMs         = 0;
 
 					{
 						std::scoped_lock lk(_mutex);
 						if (_state == GateState::WaitingForSettle) {
-							totalWaitMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - _pending.deferStart).count();
+							const auto& cfg = g_state.config;
+							totalWaitMs     = std::chrono::duration_cast<std::chrono::milliseconds>(now - _pending.deferStart).count();
+
+							// Update peak / latest active counts & rolling drain-progress window
+							bool windowEvaluatedThisPoll = false;
+							if (snap.lockAcquired && !snap.sehFault) {
+								const std::uint32_t curActive = snap.ActiveCount();
+								const std::uint32_t curLoad   = snap.TotalLoad();
+								_pending.lastLockAcquiredTime = now;
+								_pending.lastKnownActive      = curActive;
+								if (curActive > _pending.peakActive) {
+									_pending.peakActive = curActive;
+								}
+
+								if (!_pending.hasBaselineLoad) {
+									_pending.hasBaselineLoad = true;
+									_pending.lastSampleLoad  = curLoad;
+									_pending.lastSampleTime  = now;
+								} else {
+									const auto sinceSample =
+										std::chrono::duration_cast<std::chrono::milliseconds>(now - _pending.lastSampleTime).count();
+									if (sinceSample >= static_cast<std::int64_t>(cfg.uDrainCheckIntervalMs)) {
+										_pending.lastWindowDrained =
+											HasMeaningfulDrain(_pending.lastSampleLoad, curLoad, cfg.uMinDrainDrop);
+										_pending.hasCompletedDrainWindow = true;
+										_pending.lastSampleLoad          = curLoad;
+										_pending.lastSampleTime          = now;
+										windowEvaluatedThisPoll          = true;
+									}
+								}
+							} else if (!snap.lockAcquired) {
+								const auto sinceSample =
+									std::chrono::duration_cast<std::chrono::milliseconds>(now - _pending.lastSampleTime).count();
+								const auto sinceLock =
+									std::chrono::duration_cast<std::chrono::milliseconds>(now - _pending.lastLockAcquiredTime).count();
+								if (sinceSample >= static_cast<std::int64_t>(cfg.uDrainCheckIntervalMs) &&
+								    sinceLock >= static_cast<std::int64_t>(cfg.uDrainCheckIntervalMs)) {
+									_pending.lastWindowDrained       = false;
+									_pending.hasCompletedDrainWindow = true;
+									_pending.lastSampleTime          = now;
+									windowEvaluatedThisPoll          = true;
+								}
+							}
+
 							if (!busy) {
 								if (!_pending.calmSince.has_value()) {
 									_pending.calmSince = now;
-									if (g_state.config.bVerboseLogging) {
+									if (cfg.bVerboseLogging) {
 										spdlog::info(
 											"Poll #{} ({}ms): VM calm | active={} (run={} wait={} guard={}) latent={} queued0={} -> starting {}ms settle window",
 											_pending.pollCount,
@@ -1166,17 +1473,17 @@ namespace SafeSave
 											snap.waitingOnGuard,
 											snap.waitingOnLatent,
 											snap.queuedZeroFrame,
-											g_state.config.uSettleWindowMs);
+											cfg.uSettleWindowMs);
 									}
 								}
 								const auto calmMs = std::chrono::duration_cast<std::chrono::milliseconds>(now - *_pending.calmSince).count();
-								if (calmMs >= static_cast<std::int64_t>(g_state.config.uSettleWindowMs)) {
+								if (calmMs >= static_cast<std::int64_t>(cfg.uSettleWindowMs)) {
 									commitNow = true;
 									toCommit  = _pending;
 									_state    = GateState::Committing;
 								}
 							} else {
-								if (_pending.calmSince.has_value() && g_state.config.bVerboseLogging) {
+								if (_pending.calmSince.has_value() && cfg.bVerboseLogging) {
 									spdlog::info(
 										"Poll #{} ({}ms): VM spiked during settle | active={} queued0={} -> resetting settle window",
 										_pending.pollCount,
@@ -1186,18 +1493,98 @@ namespace SafeSave
 								}
 								_pending.calmSince.reset();
 
-								if (totalWaitMs >= static_cast<std::int64_t>(g_state.config.uMaxWaitMs)) {
-									commitNow = true;
-									timedOut  = true;
-									toCommit  = _pending;
-									_state    = GateState::Committing;
+								if (totalWaitMs >= static_cast<std::int64_t>(cfg.uMaxWaitMs)) {
+									if (!cfg.bEnableDrainExtension || totalWaitMs >= static_cast<std::int64_t>(cfg.uMaxDrainWaitMs)) {
+										commitNow     = true;
+										timedOut      = true;
+										timeoutReason = cfg.bEnableDrainExtension ? "maxDrainWait" : "maxWait";
+										toCommit      = _pending;
+										_state        = GateState::Committing;
+									} else {
+										bool shouldExtend = false;
+										if (_pending.drainExtensionActive) {
+											shouldExtend = !windowEvaluatedThisPoll || _pending.lastWindowDrained;
+										} else {
+											const bool droppedNow =
+												snap.lockAcquired && _pending.hasBaselineLoad &&
+												HasMeaningfulDrain(_pending.lastSampleLoad, snap.TotalLoad(), cfg.uMinDrainDrop);
+											if (_pending.hasCompletedDrainWindow) {
+												shouldExtend = _pending.lastWindowDrained || droppedNow;
+											} else {
+												shouldExtend = droppedNow;
+											}
+										}
+
+										if (shouldExtend) {
+											if (!_pending.drainExtensionActive) {
+												_pending.drainExtensionActive = true;
+												logDrainExtension             = true;
+												extInitialLoad                = _pending.initialSnap.lockAcquired
+												                                    ? _pending.initialSnap.TotalLoad()
+												                                    : _pending.lastSampleLoad;
+												extCurrentLoad                = snap.lockAcquired
+												                                    ? snap.TotalLoad()
+												                                    : _pending.lastSampleLoad;
+											}
+										} else {
+											commitNow     = true;
+											timedOut      = true;
+											timeoutReason = "drainStalled";
+											toCommit      = _pending;
+											_state        = GateState::Committing;
+										}
+									}
+								}
+
+								if (!commitNow && cfg.uHudProgressIntervalMs > 0) {
+									const auto sinceToast =
+										std::chrono::duration_cast<std::chrono::milliseconds>(now - _pending.lastHudToast).count();
+									if (totalWaitMs >= static_cast<std::int64_t>(cfg.uHudProgressIntervalMs) &&
+									    sinceToast >= static_cast<std::int64_t>(cfg.uHudProgressIntervalMs)) {
+										_pending.lastHudToast = now;
+										emitProgressToast     = true;
+										progressInExtension =
+											_pending.drainExtensionActive || (totalWaitMs >= static_cast<std::int64_t>(cfg.uMaxWaitMs));
+										progressActiveCount = _pending.lastKnownActive;
+									}
 								}
 							}
 						}
 					}
 
+					if (logDrainExtension) {
+						if (g_state.config.bVerboseLogging) {
+							const auto topScripts = FormatTopActiveScripts(snap.queuedZeroFrame);
+							spdlog::info(
+								"Extending wait past {}ms: VM actively draining ({} -> {}) | active={} queued0={} maxDrainWait={}ms | top scripts: {}",
+								g_state.config.uMaxWaitMs,
+								extInitialLoad,
+								extCurrentLoad,
+								snap.ActiveCount(),
+								snap.queuedZeroFrame,
+								g_state.config.uMaxDrainWaitMs,
+								topScripts);
+						} else {
+							spdlog::info(
+								"Extending wait past {}ms: VM actively draining ({} -> {}) | active={} queued0={} maxDrainWait={}ms",
+								g_state.config.uMaxWaitMs,
+								extInitialLoad,
+								extCurrentLoad,
+								snap.ActiveCount(),
+								snap.queuedZeroFrame,
+								g_state.config.uMaxDrainWaitMs);
+						}
+					}
+
+					if (emitProgressToast) {
+						const auto msg = progressInExtension
+						                     ? std::format("SafeSave: Extending wait, still draining ({} active)...", progressActiveCount)
+						                     : std::format("SafeSave: Draining scripts ({} active)...", progressActiveCount);
+						EmitHudNotificationSEH(msg.c_str(), false);
+					}
+
 					if (commitNow) {
-						CommitPendingSave(mgr, toCommit, snap, totalWaitMs, timedOut, a_origProcessQueues);
+						CommitPendingSave(mgr, toCommit, snap, totalWaitMs, timedOut, timeoutReason, a_origProcessQueues);
 						return;
 					}
 				}
@@ -1253,32 +1640,60 @@ namespace SafeSave
 
 							{
 								std::scoped_lock lk(_mutex);
-								_pending             = PendingSave{};
-								_pending.kind        = PendingSave::Kind::QueuedTask;
-								_pending.category    = category;
-								_pending.queuedBit   = targetBit;
-								_pending.deferStart  = now;
-								_pending.lastPoll    = now;
-								_pending.initialSnap = snap;
-								_state               = GateState::WaitingForSettle;
+								_pending                      = PendingSave{};
+								_pending.kind                 = PendingSave::Kind::QueuedTask;
+								_pending.category             = category;
+								_pending.queuedBit            = targetBit;
+								_pending.deferStart           = now;
+								_pending.lastPoll             = now;
+								_pending.lastHudToast         = now;
+								_pending.lastSampleTime       = now;
+								_pending.lastLockAcquiredTime = now;
+								_pending.peakActive           = snap.lockAcquired ? snap.ActiveCount() : 0u;
+								_pending.lastKnownActive      = snap.lockAcquired ? snap.ActiveCount() : 0u;
+								_pending.lastSampleLoad       = snap.lockAcquired ? snap.TotalLoad() : 0u;
+								_pending.hasBaselineLoad      = snap.lockAcquired;
+								_pending.initialSnap          = snap;
+								_state                        = GateState::WaitingForSettle;
 							}
 
-							spdlog::info(
-								"Deferred {} (queuedBit=0x{:X}) | active={} (run={} wait={} guard={}) latent={} queued0={} lock={} ({} us) | settle={}ms maxWait={}ms",
-								CategoryToString(category),
-								targetBit,
-								snap.ActiveCount(),
-								snap.running,
-								snap.waitingOnStack,
-								snap.waitingOnGuard,
-								snap.waitingOnLatent,
-								snap.queuedZeroFrame,
-								snap.lockAcquired,
-								snap.elapsedMicros,
-								g_state.config.uSettleWindowMs,
-								g_state.config.uMaxWaitMs);
+							if (g_state.config.bVerboseLogging) {
+								const auto topScripts = FormatTopActiveScripts(snap.queuedZeroFrame);
+								spdlog::info(
+									"Deferred {} (queuedBit=0x{:X}) | active={} (run={} wait={} guard={}) latent={} queued0={} lock={} ({} us) | settle={}ms maxWait={}ms maxDrainWait={}ms | top scripts: {}",
+									CategoryToString(category),
+									targetBit,
+									snap.ActiveCount(),
+									snap.running,
+									snap.waitingOnStack,
+									snap.waitingOnGuard,
+									snap.waitingOnLatent,
+									snap.queuedZeroFrame,
+									snap.lockAcquired,
+									snap.elapsedMicros,
+									g_state.config.uSettleWindowMs,
+									g_state.config.uMaxWaitMs,
+									g_state.config.uMaxDrainWaitMs,
+									topScripts);
+							} else {
+								spdlog::info(
+									"Deferred {} (queuedBit=0x{:X}) | active={} (run={} wait={} guard={}) latent={} queued0={} lock={} ({} us) | settle={}ms maxWait={}ms maxDrainWait={}ms",
+									CategoryToString(category),
+									targetBit,
+									snap.ActiveCount(),
+									snap.running,
+									snap.waitingOnStack,
+									snap.waitingOnGuard,
+									snap.waitingOnLatent,
+									snap.queuedZeroFrame,
+									snap.lockAcquired,
+									snap.elapsedMicros,
+									g_state.config.uSettleWindowMs,
+									g_state.config.uMaxWaitMs,
+									g_state.config.uMaxDrainWaitMs);
+							}
 
-							EmitHudNotificationSEH("Waiting for scripts to settle before saving...", false);
+							EmitHudNotificationSEH("SafeSave: Waiting for scripts to settle...", false);
 						} else if (g_state.config.bVerboseLogging) {
 							spdlog::info(
 								"Pass-through {} (queuedBit=0x{:X}) | active={} (run={} wait={} guard={}) latent={} queued0={} ({} us)",
@@ -1336,6 +1751,7 @@ namespace SafeSave
 			const StackAuditSnapshot& a_finalSnap,
 			const std::int64_t        a_totalWaitMs,
 			const bool                a_timedOut,
+			const char*               a_timeoutReason,
 			void (*a_origProcessQueues)())
 		{
 			struct ScopedIdleReset
@@ -1349,13 +1765,20 @@ namespace SafeSave
 				}
 			} resetGuard{ this };
 
+			const std::uint32_t displayFinalActive =
+				a_finalSnap.lockAcquired ? a_finalSnap.ActiveCount() : a_save.lastKnownActive;
+
 			if (a_timedOut) {
-				const auto topScripts = FormatTopActiveScripts();
+				const auto topScripts = FormatTopActiveScripts(a_finalSnap.queuedZeroFrame);
 				spdlog::warn(
-					"Timeout committing {} after {}ms ({} polls) | final active={} (run={} wait={} guard={}) latent={} queued0={} lock={} | top scripts: {}",
+					"Timeout ({}) committing {} after {}ms ({} polls) | initial active={} queued0={} | peak active={} | final active={} (run={} wait={} guard={}) latent={} queued0={} lock={} | extended={} | top scripts: {}",
+					(a_timeoutReason && a_timeoutReason[0] != '\0') ? a_timeoutReason : "maxWait",
 					CategoryToString(a_save.category),
 					a_totalWaitMs,
 					a_save.pollCount,
+					a_save.initialSnap.ActiveCount(),
+					a_save.initialSnap.queuedZeroFrame,
+					a_save.peakActive,
 					a_finalSnap.ActiveCount(),
 					a_finalSnap.running,
 					a_finalSnap.waitingOnStack,
@@ -1363,24 +1786,31 @@ namespace SafeSave
 					a_finalSnap.waitingOnLatent,
 					a_finalSnap.queuedZeroFrame,
 					a_finalSnap.lockAcquired,
+					a_save.drainExtensionActive,
 					topScripts);
-				EmitHudNotificationSEH("SafeSave: Script wait timed out — saving now.", true);
+				const auto msg = std::format(
+					"SafeSave: Timeout - saved with {} active scripts (check SafeSave.log)",
+					displayFinalActive);
+				EmitHudNotificationSEH(msg.c_str(), true);
 			} else {
 				spdlog::info(
-					"Settled -> committing {} after {}ms ({} polls) | initial active={} queued0={} -> final active={} (run={} wait={} guard={}) latent={} queued0={}",
+					"Settled -> committing {} after {}ms ({} polls) | initial active={} queued0={} | peak active={} | final active={} (run={} wait={} guard={}) latent={} queued0={} | extended={}",
 					CategoryToString(a_save.category),
 					a_totalWaitMs,
 					a_save.pollCount,
 					a_save.initialSnap.ActiveCount(),
 					a_save.initialSnap.queuedZeroFrame,
+					a_save.peakActive,
 					a_finalSnap.ActiveCount(),
 					a_finalSnap.running,
 					a_finalSnap.waitingOnStack,
 					a_finalSnap.waitingOnGuard,
 					a_finalSnap.waitingOnLatent,
-					a_finalSnap.queuedZeroFrame);
+					a_finalSnap.queuedZeroFrame,
+					a_save.drainExtensionActive);
 			}
 
+			bool saveCommittedOk = true;
 			if (a_save.kind == PendingSave::Kind::QueuedTask) {
 				// Prevent double-gating when Stage 1 (0x0001 / 0x0008) advances 2 frames later to Stage 2 (0x0100 / 0x0200)
 				if (a_save.queuedBit == Offsets::kTaskAutoSaveStage1 || a_save.queuedBit == Offsets::kTaskQuickSaveStage1) {
@@ -1396,6 +1826,7 @@ namespace SafeSave
 				if (g_state.saveGameImplFn) {
 					const char* namePtr = a_save.hasSaveName ? a_save.saveName.c_str() : nullptr;
 					const bool  ok      = g_state.saveGameImplFn(a_mgr, namePtr, a_save.deviceID, a_save.unk4);
+					saveCommittedOk     = ok;
 					if (!ok) {
 						spdlog::warn("Deferred DirectSaveGame returned false (name='{}').", namePtr ? namePtr : "<auto>");
 					}
@@ -1405,6 +1836,13 @@ namespace SafeSave
 					const char* oldNamePtr = a_save.saveName.empty() ? nullptr : a_save.saveName.c_str();
 					g_state.overwriteGenSaveFn(nullptr, oldNamePtr, a_save.deviceID);
 				}
+			}
+
+			if (!a_timedOut && saveCommittedOk) {
+				const auto msg = std::format(
+					"SafeSave: Saved cleanly (waited {:.1f}s)",
+					static_cast<double>(a_totalWaitMs) / 1000.0);
+				EmitHudNotificationSEH(msg.c_str(), false);
 			}
 		}
 
@@ -1594,7 +2032,7 @@ namespace SafeSave
 // =============================================================================
 SFSEPluginVersion = []() noexcept {
 	SFSE::PluginVersionData data{};
-	data.PluginVersion(REL::Version{ 1, 0, 0, 0 });
+	data.PluginVersion(REL::Version{ 1, 1, 0, 0 });
 	data.PluginName("SafeSave");
 	data.AuthorName("FearTheReaper");
 	// 0x4 (1 << 2) = kAddressIndependence_AddressLibraryV2 (Format 5)
@@ -1615,7 +2053,7 @@ SFSEPluginLoad(const SFSE::LoadInterface* a_sfse)
 
 	const auto runtimeVer = a_sfse->RuntimeVersion();
 	spdlog::info(
-		"SafeSave v1.0.0.0 loading (SFSE=0x{:08X}, Starfield={}.{}.{}.{})",
+		"SafeSave v1.1.0.0 loading (SFSE=0x{:08X}, Starfield={}.{}.{}.{})",
 		a_sfse->SFSEVersion(),
 		runtimeVer.major(),
 		runtimeVer.minor(),

@@ -4,7 +4,7 @@ message("Using toolchain file ${CMAKE_TOOLCHAIN_FILE}.")
 # -------------------------------------------------- Setup project ----------------------------------------------------
 project(
   SafeSave
-  VERSION 1.0.0
+  VERSION 1.1.0
   DESCRIPTION "Papyrus-Safe Save Deferral Gate for Starfield 1.16.244.0+"
   LANGUAGES CXX
 )
