@@ -1,19 +1,24 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/pipeline-dark.svg">
+  <img alt="SafeSave Papyrus-safe save deferral gate pipeline for Starfield" src="assets/pipeline-light.svg" width="100%">
+</picture>
+
 # SafeSave
 
-**Papyrus-Safe Save Deferral Gate for Starfield (1.16.244.0+)**
+**Papyrus-Safe Save Deferral Gate for Starfield (`1.16.244.0+`)**
 
-SafeSave is a native SFSE plugin that protects Starfield save files from mid-burst Papyrus script activity. When a QuickSave, AutoSave, or Manual Save is triggered while non-latent Papyrus stacks or queued zero-frame script calls exceed configurable thresholds, SafeSave defers the save on the main thread until script activity settles for a continuous calm window—or until a hard timeout cap is reached so saving is never blocked indefinitely.
+SafeSave is a native Starfield Script Extender (SFSE) plugin that protects your save files from heavy mid-burst script activity. When you trigger a save while active Papyrus stacks or queued script calls are spiking, SafeSave holds the save briefly on the main thread. It commits as soon as script activity stays calm—or hits a hard timeout ceiling so saving is never blocked forever.
 
-## Features
+## Key Features
 
-- **Covers all standard save paths**: QuickSave (`F5` / quick-full-save mods), AutoSave (cell transitions, rest, wait, travel), Pause Menu Manual Save & Overwrite, and console `save`.
-- **Excludes sleeping latent timers**: Only counts active non-latent Papyrus stacks (`Running`, `WaitingOnOtherStack`, `WaitingOnGuard`) and queued zero-frame calls; sleeping `Utility.Wait` / latent timers do not block saves.
-- **Instant ExitSave bypass**: Quit to Main Menu and Quit to Desktop ExitSaves pass straight through with zero delay.
-- **Safe cancellation**: Pending deferred saves are automatically cancelled if a load/revert, quit, or main-menu reset occurs.
-- **Drain-aware grace extension**: Automatically extends waiting past the 30s base timeout (up to 60s hard ceiling) while heavy bulk-transfer script bursts are actively draining, and commits immediately if load stalls for a full sample window.
-- **Native HUD notifications**: Optional native Starfield HUD toasts for deferral, periodic long-drain progress, duplicate save keypresses, clean settlement duration, and actionable timeout notices (zero toasts on calm pass-through saves and ExitSaves).
-- **Caller-aware diagnostics**: Timeout logs include initial/peak/final active counts, drain-extension status, and SEH-guarded `CallerScript -> TargetScript` attribution.
-- **Zero mod/ESP dependencies**: Pure C++ SFSE plugin with no `.esm` plugin and no third-party DLL dependencies.
+- **Covers every standard save path:** Gates QuickSave (`F5` and quick-full-save mods), AutoSave (cell transitions, rest, wait, travel), Pause Menu Manual Save and Overwrite, and console `save`.
+- **Ignores sleeping timers:** Counts only active non-latent Papyrus stacks (`Running`, `WaitingOnOtherStack`, `WaitingOnGuard`) and queued zero-frame calls. Sleeping `Utility.Wait` and latent timers never delay a save.
+- **Instant ExitSave bypass:** Quit to Main Menu and Quit to Desktop ExitSaves pass straight through with zero delay.
+- **Safe cancellation:** Pending deferred saves cancel automatically if you load a save, revert, quit, or return to the main menu.
+- **Drain-aware grace extension:** Extends waiting past the 30-second base timeout (up to a 60-second ceiling) while heavy bulk-transfer bursts are still actively draining. Commits immediately if load stalls for a full sample window.
+- **Native HUD notifications:** Optional native Starfield HUD toasts report deferrals, long-drain progress, duplicate keypresses, settle times, and timeouts. Calm pass-through saves and ExitSaves stay completely silent.
+- **Caller-aware diagnostics:** Timeout logs record initial, peak, and final active counts, drain-extension status, and SEH-guarded `CallerScript -> TargetScript` attribution.
+- **Zero save dependency:** Pure C++ SFSE plugin with no `.esm` plugin and no third-party runtime DLLs.
 
 ## Requirements
 
@@ -23,14 +28,14 @@ SafeSave is a native SFSE plugin that protects Starfield save files from mid-bur
 
 ## Installation
 
-Install the release archive with your mod manager (Vortex or Mod Organizer 2), or extract manually so the files land at:
+Download the latest archive from [GitHub Releases](https://github.com/kalgsto/Starfield-SafeSave/releases). Install it with any mod manager (such as Mod Organizer 2 or Vortex), or extract it manually so the files land here:
 
 ```text
 <Starfield>\Data\SFSE\Plugins\SafeSave.dll
 <Starfield>\Data\SFSE\Plugins\SafeSave.ini
 ```
 
-If `SafeSave.ini` is missing on launch, SafeSave auto-generates a default configuration file in the same folder.
+If `SafeSave.ini` is missing at launch, SafeSave generates a default file in the same folder.
 
 ## Configuration (`SafeSave.ini`)
 
@@ -64,7 +69,7 @@ SafeSave writes its log to:
 Documents\My Games\Starfield\SFSE\Logs\SafeSave.log
 ```
 
-With `bVerboseLogging = false`, the log records startup configuration/hook status (plus any INI clamping warnings), deferrals, drain extensions, settlements, timeouts (including peak/initial/final counts and `CallerScript -> TargetScript` attribution), and ExitSave bypasses.
+With `bVerboseLogging = false`, the log records startup config, hook status, INI clamping warnings, deferrals, drain extensions, settlements, timeouts (with peak/initial/final counts and `CallerScript -> TargetScript` attribution), and ExitSave bypasses.
 
 ## Building from Source
 
