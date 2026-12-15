@@ -28,7 +28,7 @@ SafeSave is a native Starfield Script Extender (SFSE) plugin that protects your 
 
 ## Installation
 
-Download the latest archive from [GitHub Releases](https://github.com/kalgsto/Starfield-SafeSave/releases). Install it with any mod manager (such as Mod Organizer 2 or Vortex), or extract it manually so the files land here:
+Download the latest archive from [GitHub Releases](https://github.com/RealFearTheReaper/Starfield-SafeSave/releases). Install it with any mod manager (such as Mod Organizer 2 or Vortex), or extract it manually so the files land here:
 
 ```text
 <Starfield>\Data\SFSE\Plugins\SafeSave.dll
