@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://qconsulting.ca/fo3/ModConfig5.0.xsd">
+  <moduleName>SafeSave - Papyrus-Safe Save Deferral Gate (v1.1.0)</moduleName>
+  <requiredInstallFiles>
+    <file source="00_Core\SFSE\Plugins\SafeSave.dll" destination="SFSE\Plugins\SafeSave.dll" />
+  </requiredInstallFiles>
+  <installSteps order="Explicit">
+    <installStep name="Configuration Preset">
+      <optionalFileGroups order="Explicit">
+        <group name="Select SafeSave.ini Preset" type="SelectExactlyOne">
+          <plugins order="Explicit">
+            <plugin name="1. Standard - HUD Toasts Enabled (Recommended)">
+              <description>Installs SafeSave.dll and the stock v1.1.0 SafeSave.ini into Data\SFSE\Plugins\.
+
+Gates QuickSaves, AutoSaves, and Manual Saves while bypassing ExitSaves immediately. Includes drain-aware grace extension (30s base timeout, 60s drain ceiling), native HUD status toasts on deferred saves, and clean default logging.</description>
+              <files>
+                <file source="01_Config_Default\SFSE\Plugins\SafeSave.ini" destination="SFSE\Plugins\SafeSave.ini" />
+              </files>
+              <typeDescriptor>
+                <type name="Recommended" />
+              </typeDescriptor>
+            </plugin>
+            <plugin name="2. Silent HUD (No On-Screen Toasts)">
+              <description>Installs SafeSave.dll and SafeSave.ini with [UI] bShowHudNotifications = false.
+
+Keeps identical save deferral thresholds and drain-aware grace extension while running completely silently with no HUD toast popups.</description>
+              <files>
+                <file source="02_Config_SilentHUD\SFSE\Plugins\SafeSave.ini" destination="SFSE\Plugins\SafeSave.ini" />
+              </files>
+              <typeDescriptor>
+                <type name="Optional" />
+              </typeDescriptor>
+            </plugin>
+            <plugin name="3. Verbose Diagnostics (Troubleshooting)">
+              <description>Installs SafeSave.dll and SafeSave.ini with [Logging] bVerboseLogging = true.
+
+Logs per-poll settle resets, instant pass-through saves, script samples on deferral/extension, and Save_Impl telemetry to Documents\My Games\Starfield\SFSE\Logs\SafeSave.log for troubleshooting.</description>
+              <files>
+                <file source="03_Config_Verbose\SFSE\Plugins\SafeSave.ini" destination="SFSE\Plugins\SafeSave.ini" />
+              </files>
+              <typeDescriptor>
+                <type name="Optional" />
+              </typeDescriptor>
+            </plugin>
+            <plugin name="4. Skip INI (Keep Existing Config)">
+              <description>Installs only SafeSave.dll into Data\SFSE\Plugins\ without writing SafeSave.ini.
+
+Choose this option when upgrading if you want to preserve a customized SafeSave.ini. If no SafeSave.ini is present when Starfield launches, SafeSave automatically generates a fresh default INI.</description>
+              <files />
+              <typeDescriptor>
+                <type name="Optional" />
+              </typeDescriptor>
+            </plugin>
+          </plugins>
+        </group>
+      </optionalFileGroups>
+    </installStep>
+  </installSteps>
+</config>

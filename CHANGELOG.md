@@ -5,6 +5,12 @@ All notable changes to SafeSave are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **FOMOD Mod Manager Installer (`packaging/fomod/info.xml`, `packaging/fomod/ModuleConfig.xml`)**: Added Vortex and Mod Organizer 2 FOMOD packaging targeting `SFSE\Plugins\` relative to `Data\` with four configuration presets (`Standard - HUD Toasts Enabled`, `Silent HUD`, `Verbose Diagnostics`, and `Skip INI`).
+- **Repeatable FOMOD Packager (`scripts/Package-Fomod.ps1`)**: Added a PowerShell 7 packager that validates FOMOD XML, checks `Data\`-relative destinations, generates the Silent HUD and Verbose Diagnostics INI presets, and builds `dist/SafeSave_v<Version>_FOMOD.zip` with SHA-256 verification.
+
 ## [v1.1.0] - 2026-12-05
 
 ### Added

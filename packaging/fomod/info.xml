@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<fomod>
+  <Name>SafeSave - Papyrus-Safe Save Deferral Gate</Name>
+  <Author>FearTheReaper</Author>
+  <Version MachineVersion="1.1.0.0">1.1.0</Version>
+  <Website>https://github.com/RealFearTheReaper/Starfield-SafeSave</Website>
+  <Description>Native SFSE plugin for Starfield (1.16.244.0+) that detects active Papyrus script bursts when a save triggers and waits for the VM to settle before committing the save.</Description>
+  <Groups>
+    <element>Bug Fixes</element>
+    <element>Utilities</element>
+  </Groups>
+</fomod>

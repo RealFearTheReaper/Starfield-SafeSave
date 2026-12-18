@@ -7,7 +7,7 @@
 
 **Papyrus-Safe Save Deferral Gate for Starfield (`1.16.244.0+`)**
 
-SafeSave is a native Starfield Script Extender (SFSE) plugin that protects your save files from heavy mid-burst script activity. When you trigger a save while active Papyrus stacks or queued script calls are spiking, SafeSave holds the save briefly on the main thread. It commits as soon as script activity stays calm—or hits a hard timeout ceiling so saving is never blocked forever.
+SafeSave is a native Starfield Script Extender (SFSE) plugin that protects your save files from heavy mid-burst script activity. When you trigger a save while active Papyrus stacks or queued script calls are spiking, SafeSave holds the save briefly on the main thread. It commits as soon as script activity stays calm, or hits a hard timeout ceiling so saving is never blocked forever.
 
 ## Key Features
 
@@ -28,7 +28,20 @@ SafeSave is a native Starfield Script Extender (SFSE) plugin that protects your 
 
 ## Installation
 
-Download the latest archive from [GitHub Releases](https://github.com/RealFearTheReaper/Starfield-SafeSave/releases). Install it with any mod manager (such as Mod Organizer 2 or Vortex), or extract it manually so the files land here:
+Download the latest FOMOD archive (`SafeSave_v1.1.0_FOMOD.zip`) from [GitHub Releases](https://github.com/RealFearTheReaper/Starfield-SafeSave/releases).
+
+### Mod Manager (Recommended - Vortex or Mod Organizer 2)
+
+Install the archive directly in Vortex or Mod Organizer 2. The built-in FOMOD installer places `SafeSave.dll` into `Data\SFSE\Plugins\` and lets you choose one of four configuration presets:
+
+1. **Standard - HUD Toasts Enabled (Recommended):** Installs stock `v1.1.0` defaults with native HUD status toasts and clean logging.
+2. **Silent HUD (No On-Screen Toasts):** Sets `[UI] bShowHudNotifications = false` while keeping identical deferral protection.
+3. **Verbose Diagnostics (Troubleshooting):** Sets `[Logging] bVerboseLogging = true` for per-poll settle resets and `Save_Impl` telemetry.
+4. **Skip INI (Keep Existing Config):** Installs only `SafeSave.dll` so an existing customized `SafeSave.ini` is preserved across updates.
+
+### Manual Installation
+
+Extract `00_Core\SFSE\Plugins\SafeSave.dll` and `01_Config_Default\SFSE\Plugins\SafeSave.ini` so the files land here:
 
 ```text
 <Starfield>\Data\SFSE\Plugins\SafeSave.dll
@@ -71,14 +84,17 @@ Documents\My Games\Starfield\SFSE\Logs\SafeSave.log
 
 With `bVerboseLogging = false`, the log records startup config, hook status, INI clamping warnings, deferrals, drain extensions, settlements, timeouts (with peak/initial/final counts and `CallerScript -> TargetScript` attribution), and ExitSave bypasses.
 
-## Building from Source
+## Building & Packaging from Source
 
-Requires Visual Studio 2022 (MSVC x64 C++23), CMake 3.30+, Ninja, and `VCPKG_ROOT` configured with CommonLibSF dependencies (`vcpkg.json`).
+Requires Visual Studio 2022+ (MSVC x64 C++23), CMake 3.30+, Ninja, PowerShell 7, and `VCPKG_ROOT` configured with CommonLibSF dependencies (`vcpkg.json`).
 
 ```powershell
 cmake --preset build-release
 cmake --build --preset release
+.\scripts\Package-Fomod.ps1 -Version 1.1.0
 ```
+
+`Package-Fomod.ps1` validates `packaging\fomod\info.xml` and `packaging\fomod\ModuleConfig.xml`, generates the Silent HUD and Verbose Diagnostics INI presets, and outputs `dist\SafeSave_v1.1.0_FOMOD.zip`.
 
 ## License
 
